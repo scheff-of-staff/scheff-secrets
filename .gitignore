@@ -1,0 +1,10 @@
+# Built binaries and test output
+/bin/
+/dist/
+*.test
+*.out
+# Local settings and scan patterns; never committed
+local.mk
+.pii-patterns
+.DS_Store
+.vscode/
