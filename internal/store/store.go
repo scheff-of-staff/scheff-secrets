@@ -181,6 +181,24 @@ func (s *Store) Put(name, value, how string) error {
 // key, and re-encrypts the store to the new server key and the same
 // recovery key. Used on a new server, or when the old key can't be
 // opened (a new TPM, a lost credential).
+// Delete removes one value. The caller decides whether it may go (the
+// command allows only names the catalog no longer lists).
+func (s *Store) Delete(name string) error {
+	err := s.Update(func(d *Doc) error {
+		if _, ok := d.Values[name]; !ok {
+			return fmt.Errorf("%s isn't in the store", name)
+		}
+		delete(d.Values, name)
+		return nil
+	})
+	result := "ok"
+	if err != nil {
+		result = "failed"
+	}
+	s.log(name, "delete", result)
+	return err
+}
+
 func (s *Store) Recover(recoverySecret string) error {
 	rec, err := age.ParseX25519Identity(strings.TrimSpace(recoverySecret))
 	if err != nil {

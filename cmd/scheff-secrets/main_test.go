@@ -335,3 +335,52 @@ func TestSetRefusesToReplaceANeverRotatedSecret(t *testing.T) {
 		t.Errorf("replaced a rotate=never secret: %d %s", code, errs)
 	}
 }
+
+// delete removes a value whose name the catalog no longer lists (a
+// retired or unknown name), never a live secret; it asks first.
+func TestDeleteOnlyWhatTheCatalogNoLongerLists(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	imp := `{"OPENAI_API_KEY": "` + planted[0] + `"}`
+	if code, _, errs := h.run(imp, false, "import", "-catalog", h.catalog); code != 0 {
+		t.Fatalf("import: %s", errs)
+	}
+	// A live secret is refused, with or without -yes.
+	if code, _, errs := h.run("", false, "delete", "-catalog", h.catalog, "-yes", "OPENAI_API_KEY"); code == 0 || !strings.Contains(errs, "catalog") {
+		t.Fatalf("deleted a live secret: %d %s", code, errs)
+	}
+	// The catalog drops it (retired): now it can go, but not silently.
+	retired := strings.Replace(catalogJSON, `  {"name": "OPENAI_API_KEY", "kind": "entered", "used_by": ["litellm"], "required": "optional"},
+`, "", 1)
+	if retired == catalogJSON {
+		t.Fatal("test catalog didn't change")
+	}
+	if err := os.WriteFile(h.catalog, []byte(retired), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := h.run("", false, "delete", "-catalog", h.catalog, "OPENAI_API_KEY"); code == 0 || !strings.Contains(errs, "-yes") {
+		t.Fatalf("deleted without a confirmation: %d %s", code, errs)
+	}
+	h.stdinTTY = true
+	if code, _, _ := h.run("n\n", true, "delete", "-catalog", h.catalog, "OPENAI_API_KEY"); code == 0 {
+		t.Fatal("deleted after a no")
+	}
+	code, out, errs := h.run("y\n", true, "delete", "-catalog", h.catalog, "OPENAI_API_KEY")
+	if code != 0 || !strings.Contains(out, "OPENAI_API_KEY: deleted") {
+		t.Fatalf("delete: %d %s %s", code, out, errs)
+	}
+	h.stdinTTY = false
+	if _, out, _ := h.run("", false, "status", "-catalog", h.catalog); strings.Contains(out, "OPENAI_API_KEY") {
+		t.Errorf("still in the store:\n%s", out)
+	}
+	if code, _, errs := h.run("", false, "delete", "-catalog", h.catalog, "-yes", "OPENAI_API_KEY"); code == 0 || !strings.Contains(errs, "isn't in the store") {
+		t.Errorf("deleting a missing name: %d %s", code, errs)
+	}
+	logb, _ := os.ReadFile(filepath.Join(h.dir, "activity.log"))
+	if !strings.Contains(string(logb), "OPENAI_API_KEY") || !strings.Contains(string(logb), "delete") || strings.Contains(string(logb), planted[0]) {
+		t.Errorf("activity log: %s", logb)
+	}
+	if strings.Contains(h.allOutput.String(), planted[0]) {
+		t.Error("a value was printed")
+	}
+}

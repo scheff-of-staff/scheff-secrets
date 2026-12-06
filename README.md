@@ -36,6 +36,7 @@ from stdin or a hidden prompt.
 | `init` | First setup: a sealed server key, a recovery key and an empty store. The recovery key is shown once, in your terminal, and stored nowhere; keep it in a password manager. |
 | `status -catalog FILE [-json]` | Every catalog entry: set or missing, its length, when and how it was set; names in the store the catalog doesn't know. Exits 1 if a required secret is missing. `-json` prints the same for scripts (name, entry, set, length, how, when). |
 | `set -catalog FILE NAME` | Save a value from stdin or a hidden prompt. Refuses to replace a value marked `rotate = never` (it encrypts something that would stop opening). |
+| `delete -catalog FILE [-yes] NAME` | Remove a value whose name the catalog no longer lists (retired or unknown); never a live secret. Asks first (`-yes` without a terminal); the activity log records it. Backups made before keep the old value. |
 | `generate -catalog FILE [-replace] NAME` | A random 48-character token for a generated secret; `-replace` rotates it (refused for `rotate = "never"`). |
 | `render -catalog FILE -env-out FILE [-many-out FILE] [-owner UID:GID]` | Write `secrets.env` and the per-item file (mode 0600). Every name the stack reads gets a line, `NAME=` when it isn't set, so compose never meets an unset variable. Exits 1 if a required secret is missing. |
 | `import -catalog FILE [-replace]` | One-time move: a JSON object of `NAME: value` on stdin. All or nothing on unknown names. |

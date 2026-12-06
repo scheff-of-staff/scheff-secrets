@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -49,6 +50,9 @@ Usage:
       Write secrets.env (and the per-item file), mode 0600.
   scheff-secrets [-dir DIR] import   -catalog FILE [-replace]
       One-time move: a JSON object of NAME: value on stdin.
+  scheff-secrets [-dir DIR] delete   -catalog FILE [-yes] NAME
+      Remove a value the catalog no longer lists (retired or unknown);
+      never a live secret. Asks first; -yes when there's no terminal.
   scheff-secrets [-dir DIR] recover
       Open the store with the recovery key (stdin or hidden prompt), seal a
       new server key and re-encrypt.
@@ -111,6 +115,8 @@ func run(args []string, e env) int {
 		code, err = cmdRender(st, rest, e)
 	case "import":
 		err = cmdImport(st, rest, e)
+	case "delete":
+		err = cmdDelete(st, rest, e)
 	case "recover":
 		err = cmdRecover(st, e)
 	default:
@@ -482,6 +488,48 @@ func cmdImport(st *store.Store, args []string, e env) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "✓ imported %d values; kept %d already in the store\n", added, kept)
+	return nil
+}
+
+// --- delete ---------------------------------------------------------------
+
+func cmdDelete(st *store.Store, args []string, e env) error {
+	fs := flag.NewFlagSet("delete", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	catPath := fs.String("catalog", "", "")
+	yes := fs.Bool("yes", false, "")
+	if fs.Parse(args) != nil || *catPath == "" || *catPath == "-" || fs.NArg() != 1 {
+		return errUsage
+	}
+	name := fs.Arg(0)
+	cat, err := loadCatalog(*catPath, nil)
+	if err != nil {
+		return err
+	}
+	if entry, ok := cat.Lookup(name); ok {
+		return fmt.Errorf("%s is in the catalog (%s), so something may use it; retire it from the catalog first", name, entry.Name)
+	}
+	doc, err := st.Load()
+	if err != nil {
+		return err
+	}
+	if _, ok := doc.Values[name]; !ok {
+		return fmt.Errorf("%s isn't in the store", name)
+	}
+	if !*yes {
+		if e.stdin == nil || !isTTY(e.stdin) {
+			return fmt.Errorf("deleting %s needs a yes: run it in a terminal, or add -yes", name)
+		}
+		fmt.Fprintf(e.stderr, "Delete %s from the store? Backups made before now still hold it. [y/N] ", name)
+		line, _ := bufio.NewReader(e.stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			return fmt.Errorf("%s kept", name)
+		}
+	}
+	if err := st.Delete(name); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "✓ %s: deleted\n", name)
 	return nil
 }
 
