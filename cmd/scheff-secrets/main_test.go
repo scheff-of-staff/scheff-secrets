@@ -253,3 +253,23 @@ func TestRecoverCommand(t *testing.T) {
 		t.Errorf("after recover:\n%s", out)
 	}
 }
+
+// The main mailbox's token fits the extra mailboxes' pattern; status
+// lists it once, under its own entry.
+func TestStatusListsAnExactNameOnce(t *testing.T) {
+	h := newHarness(t)
+	withMain := strings.Replace(catalogJSON, `"secrets": [`,
+		`"secrets": [{"name": "INTAKE_GMAIL_REFRESH_TOKEN", "kind": "consent", "used_by": ["scheff-intake"], "required": "optional"},`, 1)
+	if err := os.WriteFile(h.catalog, []byte(withMain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.init()
+	imp := `{"INTAKE_GMAIL_REFRESH_TOKEN": "1//main-token", "INTAKE_SIDE_REFRESH_TOKEN": "1//side-token"}`
+	if code, _, errs := h.run(imp, false, "import", "-catalog", h.catalog); code != 0 {
+		t.Fatalf("import: %s", errs)
+	}
+	_, out, _ := h.run("", false, "status", "-catalog", h.catalog)
+	if n := strings.Count(out, "INTAKE_GMAIL_REFRESH_TOKEN:"); n != 1 {
+		t.Errorf("listed %d times:\n%s", n, out)
+	}
+}

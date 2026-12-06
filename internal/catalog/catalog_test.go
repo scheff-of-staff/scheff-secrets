@@ -50,3 +50,24 @@ func TestParseRefusesBadCatalogs(t *testing.T) {
 		}
 	}
 }
+
+// A name that's its own entry is never also an item of a pattern it
+// happens to fit (the main mailbox's token against the extra mailboxes').
+func TestOwnsLeavesExactNamesToTheirEntry(t *testing.T) {
+	c, err := Parse(strings.NewReader(strings.Replace(fixture, `"secrets": [`,
+		`"secrets": [{"name": "INTAKE_GMAIL_REFRESH_TOKEN", "kind": "consent", "used_by": ["scheff-intake"], "required": "optional"},`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, _ := c.Lookup("INTAKE_GMAIL_REFRESH_TOKEN")
+	items, _ := c.Lookup("INTAKE_SIDE_REFRESH_TOKEN")
+	if main.Many() || !items.Many() {
+		t.Fatalf("lookup: %s %s", main.Name, items.Name)
+	}
+	if c.Owns(items, "INTAKE_GMAIL_REFRESH_TOKEN") {
+		t.Error("the pattern claims the exact name")
+	}
+	if !c.Owns(main, "INTAKE_GMAIL_REFRESH_TOKEN") || !c.Owns(items, "INTAKE_SIDE_REFRESH_TOKEN") {
+		t.Error("an entry doesn't own its own names")
+	}
+}

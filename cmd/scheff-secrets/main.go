@@ -176,7 +176,7 @@ func cmdStatus(st *store.Store, args []string, e env) (int, error) {
 		if c.Many() {
 			items := 0
 			for _, n := range doc.Names() {
-				if c.Matches(n) {
+				if cat.Owns(c, n) {
 					seen[n] = true
 					items++
 					fmt.Fprintf(e.stdout, "✓ %s\n", describe(n, doc.Values[n]))

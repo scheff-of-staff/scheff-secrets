@@ -54,3 +54,25 @@ func TestBuildRefusesAnUnsafeValue(t *testing.T) {
 		t.Error("rendered a value an env file can't hold")
 	}
 }
+
+func TestBuildKeepsAnExactNameOutOfThePerItemFile(t *testing.T) {
+	c, err := catalog.Parse(strings.NewReader(strings.Replace(cat, `"secrets": [`,
+		`"secrets": [{"name": "INTAKE_GMAIL_REFRESH_TOKEN", "kind": "consent", "used_by": ["scheff-intake"], "required": "optional"},`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := &store.Doc{Values: map[string]store.Value{
+		"INTAKE_GMAIL_REFRESH_TOKEN": {V: "1//main"},
+		"INTAKE_SIDE_REFRESH_TOKEN":  {V: "1//side"},
+	}}
+	res, err := Build(c, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(res.Env), "INTAKE_GMAIL_REFRESH_TOKEN=1//main\n") {
+		t.Errorf("env lacks the main token:\n%s", res.Env)
+	}
+	if res.Items != 1 || strings.Contains(string(res.Many), "INTAKE_GMAIL") {
+		t.Errorf("per-item file holds the main token (%d items):\n%s", res.Items, res.Many)
+	}
+}

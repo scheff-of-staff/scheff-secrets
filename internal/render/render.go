@@ -34,7 +34,7 @@ func Build(cat *catalog.Catalog, doc *store.Doc) (Result, error) {
 		}
 		if e.Many() {
 			for _, name := range doc.Names() {
-				if e.Matches(name) {
+				if cat.Owns(e, name) {
 					line, err := line(name, doc.Values[name].V)
 					if err != nil {
 						return Result{}, err
