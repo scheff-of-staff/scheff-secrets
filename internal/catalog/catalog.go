@@ -109,6 +109,14 @@ func (c *Catalog) Lookup(name string) (*Entry, bool) {
 	return nil, false
 }
 
+// Owns reports whether a stored name belongs to entry e. A name that is
+// its own entry belongs to that entry even when it also fits a per-item
+// pattern (the main mailbox's token and the extra mailboxes' pattern).
+func (c *Catalog) Owns(e *Entry, name string) bool {
+	got, ok := c.Lookup(name)
+	return ok && got == e
+}
+
 // IsRetired reports whether name was removed from the catalog on purpose.
 func (c *Catalog) IsRetired(name string) bool {
 	for _, r := range c.Retired {
