@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,5 +272,66 @@ func TestStatusListsAnExactNameOnce(t *testing.T) {
 	_, out, _ := h.run("", false, "status", "-catalog", h.catalog)
 	if n := strings.Count(out, "INTAKE_GMAIL_REFRESH_TOKEN:"); n != 1 {
 		t.Errorf("listed %d times:\n%s", n, out)
+	}
+}
+
+// status -json is for scripts (the hub's first-time setup): names,
+// whether each is set, its length and how; never a value.
+func TestStatusJSONHasNamesNotValues(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	imp := `{"N8N_ENCRYPTION_KEY": "` + planted[1] + `", "INTAKE_SIDE_REFRESH_TOKEN": "` + planted[2] + `"}`
+	if code, _, errs := h.run(imp, false, "import", "-catalog", h.catalog); code != 0 {
+		t.Fatalf("import: %s", errs)
+	}
+	code, out, errs := h.run("", false, "status", "-catalog", h.catalog, "-json")
+	if code != 1 { // LITELLM_MASTER_KEY is required and missing
+		t.Errorf("exit %d: %s", code, errs)
+	}
+	for _, p := range planted {
+		if strings.Contains(out, p) {
+			t.Fatal("status -json printed a value")
+		}
+	}
+	var doc struct {
+		Secrets []struct {
+			Name, Entry, How string
+			Set              bool
+			Length           int
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	by := map[string]int{}
+	for i, s := range doc.Secrets {
+		by[s.Name] = i
+	}
+	n8n := doc.Secrets[by["N8N_ENCRYPTION_KEY"]]
+	if !n8n.Set || n8n.Length != len(planted[1]) || n8n.How != "imported" {
+		t.Errorf("N8N_ENCRYPTION_KEY: %+v", n8n)
+	}
+	if i, ok := by["LITELLM_MASTER_KEY"]; !ok || doc.Secrets[i].Set {
+		t.Errorf("LITELLM_MASTER_KEY should be listed, not set")
+	}
+	if i, ok := by["INTAKE_SIDE_REFRESH_TOKEN"]; !ok || doc.Secrets[i].Entry != "INTAKE_*_REFRESH_TOKEN" {
+		t.Errorf("per-item value not listed under its entry")
+	}
+	if _, ok := by["INTAKE_*_REFRESH_TOKEN"]; ok {
+		t.Errorf("the pattern itself is listed")
+	}
+}
+
+// A secret marked rotate=never (n8n's credential key) can be set once,
+// but set refuses to replace it, as generate -replace does.
+func TestSetRefusesToReplaceANeverRotatedSecret(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	if code, _, errs := h.run(planted[1]+"\n", false, "set", "-catalog", h.catalog, "N8N_ENCRYPTION_KEY"); code != 0 {
+		t.Fatalf("first set: %s", errs)
+	}
+	code, _, errs := h.run("another-value-0123456789abcdef\n", false, "set", "-catalog", h.catalog, "N8N_ENCRYPTION_KEY")
+	if code == 0 || !strings.Contains(errs, "never") {
+		t.Errorf("replaced a rotate=never secret: %d %s", code, errs)
 	}
 }
