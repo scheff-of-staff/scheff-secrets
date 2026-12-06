@@ -5,9 +5,11 @@ one encrypted store on the server, and a command to set, generate,
 rotate and render secrets without a value ever being shown, printed or
 passed on a command line.
 
-**Status:** in development (phase S2 of the
+**Status:** in use (phase S2 of the
 [secrets design](https://github.com/scheff-of-staff/scheff-of-staff/blob/main/docs/secrets.md)).
-The store and its commands are here; wiring them into the hub's deploy is next (S2b).
+The hub's deploy installs a pinned release, and the stack reads its
+`secrets.env` rendered from the store (S2c). Next: provider keys into
+the model gateway (S2d) and guided flows such as connecting a mailbox (S3).
 
 ## How it fits
 
