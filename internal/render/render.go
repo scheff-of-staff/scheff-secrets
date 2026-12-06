@@ -1,5 +1,6 @@
 // Package render builds the files the stack reads its secrets from:
-// secrets.env (one NAME=value line per secret the services use) and the
+// secrets.env (one NAME=value line per secret the services use, NAME=
+// when it isn't set) and the
 // per-item file (one line per mailbox token, for intake's env_file).
 // Values a deploy alone uses (a one-time auth key) are left out.
 package render
@@ -20,6 +21,7 @@ type Result struct {
 	Env     []byte   // secrets.env
 	Many    []byte   // per-item file (empty when there are no items)
 	Count   int      // values written to Env
+	Empty   int      // names written to Env without a value (not set)
 	Items   int      // values written to Many
 	Missing []string // required ("always") secrets with no value
 }
@@ -46,6 +48,10 @@ func Build(cat *catalog.Catalog, doc *store.Doc) (Result, error) {
 		}
 		v, ok := doc.Values[e.Name]
 		if !ok || v.V == "" {
+			// Written empty, as in the .env this replaces: compose warns
+			// about every unset variable on every command.
+			env = append(env, e.Name+"=\n")
+			res.Empty++
 			if e.Required == "always" {
 				res.Missing = append(res.Missing, e.Name)
 			}
@@ -60,7 +66,7 @@ func Build(cat *catalog.Catalog, doc *store.Doc) (Result, error) {
 	sort.Strings(env)
 	sort.Strings(many)
 	res.Env = []byte(header + strings.Join(env, ""))
-	res.Count = len(env)
+	res.Count = len(env) - res.Empty
 	if len(many) > 0 {
 		res.Many = []byte(header + strings.Join(many, ""))
 		res.Items = len(many)

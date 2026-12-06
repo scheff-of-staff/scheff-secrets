@@ -356,7 +356,7 @@ func cmdRender(st *store.Store, args []string, e env) (int, error) {
 	if err := store.WriteFile(*envOut, res.Env, 0o600, uid, gid); err != nil {
 		return 0, err
 	}
-	fmt.Fprintf(e.stdout, "✓ %s: %d values\n", *envOut, res.Count)
+	fmt.Fprintf(e.stdout, "✓ %s: %d values, %d not set\n", *envOut, res.Count, res.Empty)
 	if *manyOut != "" {
 		body := res.Many
 		if body == nil {

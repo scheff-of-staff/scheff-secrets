@@ -1,4 +1,4 @@
-VERSION ?= 0.1.1
+VERSION ?= 0.1.2
 
 .PHONY: build test vet check dist licenses pii-scan
 

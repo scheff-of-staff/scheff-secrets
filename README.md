@@ -35,7 +35,7 @@ from stdin or a hidden prompt.
 | `status -catalog FILE` | Every catalog entry: set or missing, its length, when and how it was set; names in the store the catalog doesn't know. Exits 1 if a required secret is missing. |
 | `set -catalog FILE NAME` | Save a value from stdin or a hidden prompt. |
 | `generate -catalog FILE [-replace] NAME` | A random 48-character token for a generated secret; `-replace` rotates it (refused for `rotate = "never"`). |
-| `render -catalog FILE -env-out FILE [-many-out FILE] [-owner UID:GID]` | Write `secrets.env` and the per-item file (mode 0600). Exits 1 if a required secret is missing. |
+| `render -catalog FILE -env-out FILE [-many-out FILE] [-owner UID:GID]` | Write `secrets.env` and the per-item file (mode 0600). Every name the stack reads gets a line, `NAME=` when it isn't set, so compose never meets an unset variable. Exits 1 if a required secret is missing. |
 | `import -catalog FILE [-replace]` | One-time move: a JSON object of `NAME: value` on stdin. All or nothing on unknown names. |
 | `recover` | Open the store with the recovery key, seal a new server key, re-encrypt. |
 

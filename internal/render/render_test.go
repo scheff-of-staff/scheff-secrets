@@ -76,3 +76,30 @@ func TestBuildKeepsAnExactNameOutOfThePerItemFile(t *testing.T) {
 		t.Errorf("per-item file holds the main token (%d items):\n%s", res.Items, res.Many)
 	}
 }
+
+// Every name the stack reads is in secrets.env, empty when it isn't
+// set, as in the .env it replaces: compose then never meets an unset
+// variable (it warns on each one, on every command).
+func TestBuildWritesUnsetSecretsEmpty(t *testing.T) {
+	c, _ := catalog.Parse(strings.NewReader(cat))
+	doc := &store.Doc{Values: map[string]store.Value{"LITELLM_MASTER_KEY": {V: "master-value"}}}
+	res, err := Build(c, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(res.Env)
+	for _, want := range []string{"LITELLM_MASTER_KEY=master-value\n", "OPENAI_API_KEY=\n", "N8N_ENCRYPTION_KEY=\n"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env lacks %q:\n%s", want, env)
+		}
+	}
+	if strings.Contains(env, "TAILSCALE_AUTHKEY") || strings.Contains(env, "INTAKE_") {
+		t.Errorf("env holds a deploy-only or per-item name:\n%s", env)
+	}
+	if res.Count != 1 || res.Empty != 2 {
+		t.Errorf("count %d, empty %d", res.Count, res.Empty)
+	}
+	if len(res.Missing) != 1 || res.Missing[0] != "N8N_ENCRYPTION_KEY" {
+		t.Errorf("missing = %v", res.Missing)
+	}
+}
