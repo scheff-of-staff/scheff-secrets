@@ -38,8 +38,9 @@ Usage:
   scheff-secrets [-dir DIR] init
       First setup: a sealed server key, a recovery key (shown once) and an
       empty store.
-  scheff-secrets [-dir DIR] status   -catalog FILE
+  scheff-secrets [-dir DIR] status   -catalog FILE [-json]
       Every catalog entry: set or missing, length, when and how. Never a value.
+      -json prints the same as JSON, for scripts.
   scheff-secrets [-dir DIR] set      -catalog FILE NAME
       Save a value read from stdin or a hidden prompt.
   scheff-secrets [-dir DIR] generate -catalog FILE [-replace] NAME
@@ -155,13 +156,37 @@ It won't be shown again.
 
 // --- status -------------------------------------------------------------
 
+// statusItem is one line of status -json: never a value.
+type statusItem struct {
+	Name   string `json:"name"`
+	Entry  string `json:"entry"` // its catalog entry ("" when it has none)
+	Set    bool   `json:"set"`
+	Length int    `json:"length,omitempty"`
+	How    string `json:"how,omitempty"`
+	When   string `json:"when,omitempty"` // date it was set
+}
+
+func newItem(name, entry string, v store.Value) statusItem {
+	it := statusItem{Name: name, Entry: entry, Set: v.V != "", Length: len(v.V), How: v.How}
+	if !v.Set.IsZero() {
+		it.When = v.Set.Format("2006-01-02")
+	}
+	return it
+}
+
 func cmdStatus(st *store.Store, args []string, e env) (int, error) {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	catPath := fs.String("catalog", "", "")
+	asJSON := fs.Bool("json", false, "")
 	if fs.Parse(args) != nil || *catPath == "" || fs.NArg() != 0 {
 		return 0, errUsage
 	}
+	out := e.stdout
+	if *asJSON {
+		out = io.Discard
+	}
+	var all []statusItem
 	cat, err := loadCatalog(*catPath, e.stdin)
 	if err != nil {
 		return 0, err
@@ -179,51 +204,62 @@ func cmdStatus(st *store.Store, args []string, e env) (int, error) {
 				if cat.Owns(c, n) {
 					seen[n] = true
 					items++
-					fmt.Fprintf(e.stdout, "✓ %s\n", describe(n, doc.Values[n]))
+					all = append(all, newItem(n, c.Name, doc.Values[n]))
+					fmt.Fprintf(out, "✓ %s\n", describe(n, doc.Values[n]))
 				}
 			}
 			if items == 0 {
-				fmt.Fprintf(e.stdout, "· %s: none set\n", c.Name)
+				fmt.Fprintf(out, "· %s: none set\n", c.Name)
 			}
 			continue
 		}
 		seen[c.Name] = true
 		v, ok := doc.Values[c.Name]
+		all = append(all, newItem(c.Name, c.Name, v))
 		switch {
 		case ok && v.V != "":
-			fmt.Fprintf(e.stdout, "✓ %s\n", describe(c.Name, v))
+			fmt.Fprintf(out, "✓ %s\n", describe(c.Name, v))
 		case c.Required == "always":
 			fails++
-			fmt.Fprintf(e.stdout, "✗ %s: missing, and the stack needs it\n", c.Name)
+			fmt.Fprintf(out, "✗ %s: missing, and the stack needs it\n", c.Name)
 		case strings.HasPrefix(c.Required, "profile "):
 			looks++
-			fmt.Fprintf(e.stdout, "! %s: missing, and the %s profile needs it\n", c.Name, strings.TrimPrefix(c.Required, "profile "))
+			fmt.Fprintf(out, "! %s: missing, and the %s profile needs it\n", c.Name, strings.TrimPrefix(c.Required, "profile "))
 		case c.Unused != "":
-			fmt.Fprintf(e.stdout, "· %s: not set (not used yet)\n", c.Name)
+			fmt.Fprintf(out, "· %s: not set (not used yet)\n", c.Name)
 		default:
-			fmt.Fprintf(e.stdout, "· %s: not set (that feature stays off)\n", c.Name)
+			fmt.Fprintf(out, "· %s: not set (that feature stays off)\n", c.Name)
 		}
 	}
 	for _, n := range doc.Names() {
 		if seen[n] {
 			continue
 		}
+		all = append(all, newItem(n, "", doc.Values[n]))
 		if cat.IsRetired(n) {
-			fmt.Fprintf(e.stdout, "· %s: retired, safe to delete\n", n)
+			fmt.Fprintf(out, "· %s: retired, safe to delete\n", n)
 			continue
 		}
 		looks++
-		fmt.Fprintf(e.stdout, "! %s: in the store but not in the catalog\n", n)
+		fmt.Fprintf(out, "! %s: in the store but not in the catalog\n", n)
 	}
 	switch {
+	case *asJSON:
+		if err := json.NewEncoder(e.stdout).Encode(struct {
+			Secrets  []statusItem `json:"secrets"`
+			Problems int          `json:"problems"`
+			ToLookAt int          `json:"to_look_at"`
+		}{all, fails, looks}); err != nil {
+			return 0, err
+		}
 	case fails > 0 && looks > 0:
-		fmt.Fprintf(e.stdout, "%d problem(s), %d to look at\n", fails, looks)
+		fmt.Fprintf(out, "%d problem(s), %d to look at\n", fails, looks)
 	case fails > 0:
-		fmt.Fprintf(e.stdout, "%d problem(s)\n", fails)
+		fmt.Fprintf(out, "%d problem(s)\n", fails)
 	case looks > 0:
-		fmt.Fprintf(e.stdout, "no problems, %d to look at\n", looks)
+		fmt.Fprintf(out, "no problems, %d to look at\n", looks)
 	default:
-		fmt.Fprintln(e.stdout, "all set")
+		fmt.Fprintln(out, "all set")
 	}
 	if fails > 0 {
 		return 1, nil
@@ -256,6 +292,15 @@ func cmdSet(st *store.Store, args []string, e env) error {
 	entry, ok := cat.Lookup(name)
 	if !ok {
 		return fmt.Errorf("%s isn't in the catalog", name)
+	}
+	if entry.Rotate == "never" {
+		doc, err := st.Load()
+		if err != nil {
+			return err
+		}
+		if v, ok := doc.Values[name]; ok && v.V != "" {
+			return fmt.Errorf("%s is set and must never be replaced (rotate = never in the catalog): what it encrypts would stop opening", name)
+		}
 	}
 	value, err := readSecret(e, "Value for "+name+" (hidden): ")
 	if err != nil {
@@ -356,7 +401,7 @@ func cmdRender(st *store.Store, args []string, e env) (int, error) {
 	if err := store.WriteFile(*envOut, res.Env, 0o600, uid, gid); err != nil {
 		return 0, err
 	}
-	fmt.Fprintf(e.stdout, "✓ %s: %d values\n", *envOut, res.Count)
+	fmt.Fprintf(e.stdout, "✓ %s: %d values, %d not set\n", *envOut, res.Count, res.Empty)
 	if *manyOut != "" {
 		body := res.Many
 		if body == nil {
