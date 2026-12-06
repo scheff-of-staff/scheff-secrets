@@ -23,8 +23,10 @@ The ones that matter most here:
 - **No secrets or personal data** in code, tests, examples or commit
   messages. Use fictional examples.
 - **Dependencies.** The standard library, plus
-  [age](https://age-encryption.org) for encryption. Anything else needs
-  a strong reason, stated in the pull request, and an exact version.
+  [age](https://age-encryption.org) for encryption and the Go project's
+  `golang.org/x` modules it brings (`x/term` for the hidden prompt).
+  Anything else needs a strong reason, stated in the pull request, and an
+  exact version. After a `go.mod` change, run `make licenses`.
 
 Before you open a pull request:
 

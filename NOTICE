@@ -2,3 +2,8 @@ scheff-secrets
 Copyright 2026 Scheff of Staff maintainers
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes age (filippo.io/age, BSD-3-Clause), filippo.io/hpke and the
+Go project's golang.org/x/crypto, x/sys and x/term modules (BSD-3-Clause).
+Their licence texts are in THIRD_PARTY_LICENSES.md, shipped with every
+release.

@@ -7,7 +7,7 @@ passed on a command line.
 
 **Status:** in development (phase S2 of the
 [secrets design](https://github.com/scheff-of-staff/scheff-of-staff/blob/main/docs/secrets.md)).
-This release is the scaffold; the store and its commands come next.
+The store and its commands are here; wiring them into the hub's deploy is next (S2b).
 
 ## How it fits
 
@@ -22,6 +22,42 @@ This release is the scaffold; the store and its commands come next.
 - **The command** runs on the server. The hub's `make secrets…` targets
   call it; the deploy installs a pinned release after checking its
   checksum.
+
+## Commands
+
+Run on the server, as root (the server key is sealed to the machine).
+No command prints a value or takes one as an argument: values come
+from stdin or a hidden prompt.
+
+| Command | Does |
+|---|---|
+| `init` | First setup: a sealed server key, a recovery key and an empty store. The recovery key is shown once, in your terminal, and stored nowhere; keep it in a password manager. |
+| `status -catalog FILE` | Every catalog entry: set or missing, its length, when and how it was set; names in the store the catalog doesn't know. Exits 1 if a required secret is missing. |
+| `set -catalog FILE NAME` | Save a value from stdin or a hidden prompt. |
+| `generate -catalog FILE [-replace] NAME` | A random 48-character token for a generated secret; `-replace` rotates it (refused for `rotate = "never"`). |
+| `render -catalog FILE -env-out FILE [-many-out FILE] [-owner UID:GID]` | Write `secrets.env` and the per-item file (mode 0600). Exits 1 if a required secret is missing. |
+| `import -catalog FILE [-replace]` | One-time move: a JSON object of `NAME: value` on stdin. All or nothing on unknown names. |
+| `recover` | Open the store with the recovery key, seal a new server key, re-encrypt. |
+
+The store lives in `/opt/scheff-of-staff/secrets` (or `-dir`, or
+`$SCHEFF_SECRETS_DIR`): `store.age`, `server-key.cred`, `recovery.pub`
+(the public half), `activity.log` (name, action, time, result; never a
+value). Values must fit an env file: no whitespace, quotes, `$`,
+backslash or control characters.
+
+### The catalog as JSON
+
+```json
+{"secrets": [
+  {"name": "LITELLM_MASTER_KEY", "vault": "vault_litellm_master_key", "kind": "generated",
+   "used_by": ["litellm", "n8n"], "required": "always", "rotate": "simple", "min_length": 16},
+  {"name": "INTAKE_*_REFRESH_TOKEN", "kind": "consent", "used_by": ["scheff-intake"], "required": "optional"}
+], "retired": ["OLD_NAME"]}
+```
+
+`kind` is `generated`, `entered` or `consent`; a `*` in a name stands
+for one value per item; `used_by: ["deploy"]` alone keeps a value out
+of `secrets.env`.
 
 ## Build
 
